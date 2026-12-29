@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <!-- TEST BUILD -->
-<!-- BUILD MARKER: V81-02 (Temporary PINs/passwords: office issues a one-off temp, user must choose their own on first sign-in) | prev V81-01 (Security: initials + PIN/password sign-in, signed session tokens, hashed PINs/passwords, server-side role checks; office sets PINs, admin manages office users) | prev V80-24 (Approved overtime entries are locked: no Edit anywhere, Delete for Admin only) | prev V80-23 (Editing an entry's hours above the 8h/day limit now opens the overtime request: hours up to 8 stay normal, the excess goes to an overtime request) | prev V80-22 (Overtime approval is now safe to repeat: server locks and ignores an already-processed review, so a retried or repeated Approve no longer creates a duplicate entry; approval errors reset the buttons) | prev V80-21 (Declined overtime no longer shows rate, approve-rate or split controls) | prev V80-20 (Submitted/approved week locks normal entries only; overtime can still be posted) | prev V80-19 (OT rate activity log now records the specific action: split, merge, rate change, lock/unlock, driving cancel/restore, with segment and worker/WO/date) | prev V80-18 (Merged V80-06/07 from live: 8h/day OT split with normal-part entry, OT pending badge by entryId) | prev V80-17 (Timesheet CSV: split OT rows now report the segment's own hours in the Hours column; separate Rate Hours column removed to prevent double-reporting) -->
+<!-- BUILD MARKER: V81-03 (Temporary PIN/password shown on the page in a copyable box instead of a pop-up) | prev V81-02 (Temporary PINs/passwords: office issues a one-off temp, user must choose their own on first sign-in) | prev V81-01 (Security: initials + PIN/password sign-in, signed session tokens, hashed PINs/passwords, server-side role checks; office sets PINs, admin manages office users) | prev V80-24 (Approved overtime entries are locked: no Edit anywhere, Delete for Admin only) | prev V80-23 (Editing an entry's hours above the 8h/day limit now opens the overtime request: hours up to 8 stay normal, the excess goes to an overtime request) | prev V80-22 (Overtime approval is now safe to repeat: server locks and ignores an already-processed review, so a retried or repeated Approve no longer creates a duplicate entry; approval errors reset the buttons) | prev V80-21 (Declined overtime no longer shows rate, approve-rate or split controls) | prev V80-20 (Submitted/approved week locks normal entries only; overtime can still be posted) | prev V80-19 (OT rate activity log now records the specific action: split, merge, rate change, lock/unlock, driving cancel/restore, with segment and worker/WO/date) | prev V80-18 (Merged V80-06/07 from live: 8h/day OT split with normal-part entry, OT pending badge by entryId) | prev V80-17 (Timesheet CSV: split OT rows now report the segment's own hours in the Hours column; separate Rate Hours column removed to prevent double-reporting) -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>TEST — Fairlawne Timesheet App</title>
@@ -261,6 +261,8 @@ textarea { height: 60px; resize: none; }
 .rj-prop-wrap { display: none; margin-bottom: 0.75rem; overflow: visible; }
 .rj-prop-wrap.rj-visible { display: block; }
 .rj-prop-wrap > label { font-size: 13px; color: var(--color-text-secondary); display: block; margin-bottom: 6px; margin-top: 0; font-weight: normal; }
+.temp-box { margin-top: 10px; padding: 10px 12px; border-radius: var(--border-radius-md); background: #fffaf3; border: 1px solid #f0c890; font-size: 13px; }
+.temp-box code { font-size: 16px; font-weight: 700; letter-spacing: 2px; user-select: all; }
 </style>
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 </head>
@@ -711,6 +713,7 @@ textarea { height: 60px; resize: none; }
               <select id="new-worker-role"><option value="worker">Worker</option><option value="manager">Manager (approves weeks)</option></select>
             </div>
           </div>
+          <div id="new-worker-temp"></div>
           <div class="form-footer">
             <button class="btn btn-primary" onclick="addWorker()">Add worker</button>
           </div>
@@ -721,6 +724,7 @@ textarea { height: 60px; resize: none; }
           <p class="section-heading">Office users</p>
         </div>
         <div id="office-users-list"><p class="text-muted">Loading...</p></div>
+        <div id="office-users-temp"></div>
         <div style="margin-top:1rem;padding-top:1rem;border-top:0.5px solid var(--color-border-tertiary);">
           <p style="font-size:13px;font-weight:500;margin-bottom:0.75rem;">Add office user</p>
           <div class="grid2">
@@ -2234,6 +2238,7 @@ function officeLogout() {
   document.getElementById('office-initials').value = '';
   const ouCard = document.getElementById('office-users-card');
   if (ouCard) ouCard.style.display = 'none';
+  ['new-worker-temp', 'office-users-temp'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = ''; });
 }
 
 async function refreshOffice() {
@@ -4004,7 +4009,7 @@ async function addWorker() {
   if (!res) return;
   ['new-worker-name', 'new-worker-initials'].forEach(id => document.getElementById(id).value = '');
   await refreshOffice();
-  showTempCredential(name, 'PIN', res.tempPin);
+  document.getElementById('new-worker-temp').innerHTML = tempBox(`${escHtml(name)} signs in with <strong>${escHtml(initials)}</strong> and temporary PIN <code>${escHtml(res.tempPin)}</code>. They'll choose their own PIN straight away. This PIN isn't shown again.`);
 }
 
 async function saveWorkerDetails(i) {
@@ -4016,9 +4021,8 @@ async function saveWorkerDetails(i) {
   if (res) { w.initials = initials; w.role = role; renderWorkersList(); }
 }
 
-function showTempCredential(who, label, value) {
-  alert('Temporary ' + label + ' for ' + who + ':\n\n' + value + '\n\nGive this to them in person. It only shows once — they will be asked to choose their own the first time they sign in.');
-}
+function escHtml(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function tempBox(html) { return `<div class="temp-box">${html}</div>`; }
 
 async function issueTempPin(i) {
   const w = workers[i];
@@ -4028,7 +4032,8 @@ async function issueTempPin(i) {
   if (!res) return;
   w.hasPin = true; w.tempPin = true;
   renderWorkersList();
-  showTempCredential(w.name, 'PIN', res.tempPin);
+  document.getElementById('new-worker-temp').innerHTML = tempBox(`Temporary PIN for ${escHtml(w.name)} (${escHtml(w.initials || '')}): <code>${escHtml(res.tempPin)}</code>. They'll choose their own PIN when they sign in. This PIN isn't shown again.`);
+  document.getElementById('new-worker-temp').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 async function toggleWorker(name, currentlyActive) {
@@ -4081,7 +4086,7 @@ async function resetOfficeUserRow(i) {
   const res = await officeCall('resetOfficeUserPassword', { initials: u.initials }, 'Temporary password issued for ' + u.name);
   if (!res) return;
   renderOfficeUsers();
-  showTempCredential(u.name, 'password', res.tempPassword);
+  document.getElementById('office-users-temp').innerHTML = tempBox(`Temporary password for ${escHtml(u.name)} (${escHtml(u.initials)}): <code>${escHtml(res.tempPassword)}</code>. They'll choose their own when they sign in. This password isn't shown again.`);
 }
 
 async function removeOfficeUserRow(i) {
@@ -4100,7 +4105,7 @@ async function addOfficeUser() {
   if (!res) return;
   ['new-ou-name', 'new-ou-initials'].forEach(id => document.getElementById(id).value = '');
   renderOfficeUsers();
-  showTempCredential(name, 'password', res.tempPassword);
+  document.getElementById('office-users-temp').innerHTML = tempBox(`${escHtml(name)} signs in as <strong>${escHtml(initials)}</strong> with temporary password <code>${escHtml(res.tempPassword)}</code>. They'll choose their own when they first sign in. This password isn't shown again.`);
 }
 
 async function exportXLSX() {
