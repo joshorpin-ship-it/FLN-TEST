@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <!-- TEST BUILD -->
-<!-- BUILD MARKER: V80-24 (Approved overtime entries are locked: no Edit anywhere, Delete for Admin only) | prev V80-23 (Editing an entry's hours above the 8h/day limit now opens the overtime request: hours up to 8 stay normal, the excess goes to an overtime request) | prev V80-22 (Overtime approval is now safe to repeat: server locks and ignores an already-processed review, so a retried or repeated Approve no longer creates a duplicate entry; approval errors reset the buttons) | prev V80-21 (Declined overtime no longer shows rate, approve-rate or split controls) | prev V80-20 (Submitted/approved week locks normal entries only; overtime can still be posted) | prev V80-19 (OT rate activity log now records the specific action: split, merge, rate change, lock/unlock, driving cancel/restore, with segment and worker/WO/date) | prev V80-18 (Merged V80-06/07 from live: 8h/day OT split with normal-part entry, OT pending badge by entryId) | prev V80-17 (Timesheet CSV: split OT rows now report the segment's own hours in the Hours column; separate Rate Hours column removed to prevent double-reporting) -->
+<!-- BUILD MARKER: V81-01 (Security: initials + PIN/password sign-in, signed session tokens, hashed PINs/passwords, server-side role checks; office sets PINs, admin manages office users) | prev V80-24 (Approved overtime entries are locked: no Edit anywhere, Delete for Admin only) | prev V80-23 (Editing an entry's hours above the 8h/day limit now opens the overtime request: hours up to 8 stay normal, the excess goes to an overtime request) | prev V80-22 (Overtime approval is now safe to repeat: server locks and ignores an already-processed review, so a retried or repeated Approve no longer creates a duplicate entry; approval errors reset the buttons) | prev V80-21 (Declined overtime no longer shows rate, approve-rate or split controls) | prev V80-20 (Submitted/approved week locks normal entries only; overtime can still be posted) | prev V80-19 (OT rate activity log now records the specific action: split, merge, rate change, lock/unlock, driving cancel/restore, with segment and worker/WO/date) | prev V80-18 (Merged V80-06/07 from live: 8h/day OT split with normal-part entry, OT pending badge by entryId) | prev V80-17 (Timesheet CSV: split OT rows now report the segment's own hours in the Hours column; separate Rate Hours column removed to prevent double-reporting) -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>TEST — Fairlawne Timesheet App</title>
@@ -285,10 +285,8 @@ textarea { height: 60px; resize: none; }
       <div class="login-wrap">
         <p class="screen-title">Sign in</p>
         <div class="card">
-          <label>Your name</label>
-          <select id="worker-select">
-            <option value="">Select worker...</option>
-          </select>
+          <label>Initials</label>
+          <input type="text" id="worker-initials" placeholder="e.g. JB" maxlength="5" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('worker-pin').focus();}">
           <label>PIN</label>
           <input type="password" id="worker-pin" placeholder="••••" maxlength="4" class="pin-input" onkeydown="if(event.key==='Enter'){event.preventDefault();workerLogin();}">
           <div class="form-footer">
@@ -296,7 +294,7 @@ textarea { height: 60px; resize: none; }
           </div>
           <div class="sync-status" id="login-sync-status">
             <span class="sync-dot" id="login-sync-dot"></span>
-            <span id="login-sync-text">Connecting to Google Sheets...</span>
+            <span id="login-sync-text">Sign in with your initials and PIN</span>
           </div>
         </div>
       </div>
@@ -370,17 +368,8 @@ textarea { height: 60px; resize: none; }
       <div class="login-wrap">
         <p class="screen-title">Office access</p>
         <div class="card">
-          <label>User</label>
-          <select id="office-user-select">
-            <option value="">Select user...</option>
-            <option value="Office">Office</option>
-            <option value="Ben Collins">Ben Collins</option>
-            <option value="Alex Arrowsmith">Alex Arrowsmith</option>
-            <option value="Chris Rosier">Chris Rosier</option>
-            <option value="Dan Simmons">Dan Simmons</option>
-            <option value="Accounts">Accounts</option>
-            <option value="Admin">Admin</option>
-          </select>
+          <label>Initials</label>
+          <input type="text" id="office-initials" placeholder="e.g. BC" maxlength="5" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('office-pin').focus();}">
           <label>Password</label>
           <input type="password" id="office-pin" placeholder="Enter password" onkeydown="if(event.key==='Enter'){event.preventDefault();officeLogin();}">
           <div class="form-footer">
@@ -714,13 +703,37 @@ textarea { height: 60px; resize: none; }
               <input type="text" id="new-worker-name" placeholder="e.g. Dave S" onkeydown="if(event.key==='Enter'){event.preventDefault();addWorker();}">
             </div>
             <div>
+              <label style="margin-top:0;">Initials</label>
+              <input type="text" id="new-worker-initials" placeholder="e.g. DS" maxlength="5" style="text-transform:uppercase;">
+            </div>
+            <div>
               <label style="margin-top:0;">PIN</label>
-              <input type="text" id="new-worker-pin" placeholder="4 digits" maxlength="4" style="letter-spacing:4px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addWorker();}">
+              <input type="password" id="new-worker-pin" placeholder="4 digits" maxlength="4" inputmode="numeric" autocomplete="new-password" style="letter-spacing:4px;">
+            </div>
+            <div>
+              <label style="margin-top:0;">Role</label>
+              <select id="new-worker-role"><option value="worker">Worker</option><option value="manager">Manager (approves weeks)</option></select>
             </div>
           </div>
           <div class="form-footer">
             <button class="btn btn-primary" onclick="addWorker()">Add worker</button>
           </div>
+        </div>
+      </div>
+      <div class="card" id="office-users-card" style="display:none;margin-top:1rem;">
+        <div class="row-between card-header">
+          <p class="section-heading">Office users</p>
+        </div>
+        <div id="office-users-list"><p class="text-muted">Loading...</p></div>
+        <div style="margin-top:1rem;padding-top:1rem;border-top:0.5px solid var(--color-border-tertiary);">
+          <p style="font-size:13px;font-weight:500;margin-bottom:0.75rem;">Add office user</p>
+          <div class="grid2">
+            <div><label style="margin-top:0;">Name</label><input type="text" id="new-ou-name" placeholder="e.g. Ben Collins"></div>
+            <div><label style="margin-top:0;">Initials</label><input type="text" id="new-ou-initials" placeholder="e.g. BC" maxlength="5" style="text-transform:uppercase;"></div>
+            <div><label style="margin-top:0;">Password</label><input type="password" id="new-ou-password" placeholder="At least 8 characters" autocomplete="new-password"></div>
+            <div><label style="margin-top:0;">Role</label><select id="new-ou-role"><option value="office">Office</option><option value="admin">Admin</option></select></div>
+          </div>
+          <div class="form-footer"><button class="btn btn-primary" onclick="addOfficeUser()">Add user</button></div>
         </div>
       </div>
       </div><!-- end workers card -->
@@ -762,7 +775,7 @@ textarea { height: 60px; resize: none; }
 })();
 // ══════════════════════════════════════════════════════════════════
 // ══════════════════════════════════════════════════════════════════
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxy-EbxJhFMNA2jPkX5hX1wB-NM5rBGmQVeJSC7S7IsqDls8Zn9fRBB4xW6oVQwRDcqTg/exec';
+const SCRIPT_URL = '';
 const POLL_INTERVAL_MS = 60000;
 // ══════════════════════════════════════════════════════════════════
 
@@ -819,7 +832,7 @@ let pollTimer = null;
 window.addEventListener('load', () => {
   document.querySelector('.app').classList.add('worker-wide');
   if (SCRIPT_URL) {
-    loadInitialData();
+    localStorage.removeItem('entries'); localStorage.removeItem('overtimeRequests'); localStorage.removeItem('weekSubmissions');
   } else {
     document.getElementById('config-banner').style.display = 'block';
     setSyncStatus('login', 'error', 'Not connected — set SCRIPT_URL');
@@ -829,7 +842,6 @@ window.addEventListener('load', () => {
       { id: 'JOB0003', property: 'Office', description: 'Repair works at Office', assignedTo: 'Les P', open: true },
     ];
     entries = JSON.parse(localStorage.getItem('entries') || '[]');
-    populateWorkerDropdown();
   }
 });
 
@@ -840,19 +852,33 @@ window.addEventListener('online', () => {
 
 // ── API helpers ───────────────────────────────────────────────────
 
+let workerToken = null, officeToken = null, currentWorkerRole = 'worker', currentOfficeRole = 'office', currentOfficeInitials = '';
+function officeViewActive() { const v = document.getElementById('view-office'); return !!(v && v.classList.contains('active')); }
+function currentToken() { return (officeToken && (officeViewActive() || !workerToken)) ? officeToken : workerToken; }
+function jsArg(s) { return JSON.stringify(String(s == null ? '' : s)).replace(/&/g, '&amp;').replace(/"/g, '&quot;'); }
+function handleAuthExpired(token) {
+  if (token && token === officeToken) { alert('Your office session has expired — please sign in again.'); officeLogout(); }
+  else if (token && token === workerToken) { alert('Your session has expired — please sign in again.'); workerLogout(); }
+}
+
 function api(action, payload = {}, _attempt = 0) {
   if (!SCRIPT_URL) return Promise.reject(new Error('No SCRIPT_URL configured'));
   const MAX_ATTEMPTS = 3; // 1 initial try + 2 retries
+  const sentToken = payload.token || currentToken();
   return fetch(SCRIPT_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ action, ...payload })
+    body: JSON.stringify({ action, ...payload, token: sentToken })
   })
   .then(function(r) {
     if (!r.ok) throw new Error('HTTP ' + r.status); // transient — worth retrying
     return r.json().catch(function() { throw new Error('Bad response from server'); }); // non-JSON — also transient
   })
   .then(function(data) {
+    if (data.authError) {
+      if (!payload._queued) handleAuthExpired(sentToken);
+      const e = new Error(data.error); e.authError = true; throw e;
+    }
     if (data.error) throw new Error(data.error); // real app-level error — not retried
     return data;
   })
@@ -865,98 +891,12 @@ function api(action, payload = {}, _attempt = 0) {
   });
 }
 
-function loadInitialData() {
-  setSyncStatus('login', 'pending', 'Connecting...');
-  api('getData').then(function(data) {
-    jobs = data.jobs || [];
-    workers = (data.workers || []).map(w => ({ ...w, name: String(w.name || '').trim().replace(/\s+/g, ' ') }));
-    if (Array.isArray(data.bankHolidays) && data.bankHolidays.length) {
-      BANK_HOLIDAYS = data.bankHolidays;
-      localStorage.setItem('bankHolidays', JSON.stringify(BANK_HOLIDAYS));
-    }
-    entries = (data.entries || []).map(e => ({
-      ...e,
-      worker: String(e.worker || '').trim().replace(/\s+/g, ' '),
-      comments: String(e.comments || ''),
-      property: String(e.property || ''),
-      description: String(e.description || ''),
-      amendments: amendmentsFromString(typeof e.amendments === 'string' ? e.amendments : JSON.stringify(e.amendments || [])),
-      isOvertime: e.isOvertime === true || e.isOvertime === 'TRUE' || e.isOvertime === 1,
-      overtimeStart: toHHMM(e.overtimeStart),
-      overtimeEnd: toHHMM(e.overtimeEnd)
-    }));
-    syncQueue.forEach(q => {
-      if (!entries.find(e => e.id === q.id)) entries.push(q);
-    });
-    recurringJobs = (data.recurringJobs || []).map(j => ({ ...j, assignedTo: String(j.assignedTo || '') }));
-    tasks = (data.tasks || tasks).map(t => ({ ...t }));
-    rjProperties = (data.properties || []).map(function(p) { return String(p.name || p || ''); }).filter(Boolean);
-    weekSubmissions = data.weekSubmissions || [];
-    absenceTypes = (data.absenceTypes || []);
-    overtimeRequests = (data.overtimeRequests || []);
-    overtimeRequests = overtimeRequests.map(o => {
-      if (o.property && o.description) return o;
-      const job = jobs.find(j => j.id === o.jobId) || recurringJobs.find(j => j.id === o.jobId);
-      return {
-        ...o,
-        property: o.property || (job ? job.property : '') || '',
-        description: o.description || (job ? (job.description || '') : '') || '',
-        reviewComment: String(o.reviewComment || '')
-      };
-    });
-    localStorage.setItem('overtimeRequests', JSON.stringify(overtimeRequests));
-    localStorage.setItem('jobs', JSON.stringify(jobs));
-    localStorage.setItem('entries', JSON.stringify(entries));
-    localStorage.setItem('recurringJobs', JSON.stringify(recurringJobs));
-    localStorage.setItem('absenceTypes', JSON.stringify(absenceTypes));
-    localStorage.setItem('workers', JSON.stringify(workers));
-    localStorage.setItem('tasks', JSON.stringify(tasks));
-    const serverEntryIds = new Set(entries.map(e => String(e.id)));
-    const serverOTIds = new Set((overtimeRequests || []).map(o => String(o.id)));
-    syncQueue = syncQueue.filter(q => {
-      if ((q.action === 'addEntry' || q.action === 'updateEntry') && q.payload && q.payload.entry) {
-        return !serverEntryIds.has(String(q.payload.entry.id));
-      }
-      if (q.action === 'deleteEntry' && q.payload && q.payload.id) {
-        return serverEntryIds.has(String(q.payload.id));
-      }
-      if (q.action === 'deleteOTRequest' && q.payload && q.payload.id) {
-        // If it's already gone from the server (deleted successfully before,
-        // or removed manually), the goal is achieved — drop the queue item
-        // rather than retrying an action that can never succeed again.
-        return serverOTIds.has(String(q.payload.id));
-      }
-      return true;
-    });
-    localStorage.setItem('syncQueue', JSON.stringify(syncQueue));
-    localStorage.setItem('workers', JSON.stringify(workers));
-    populateWorkerDropdown();
-    setSyncStatus('login', 'synced', 'Connected to Google Sheets');
-    updateHoursPlaceholder();
-    flushQueue();
-  }).catch(function(err) {
-    console.error('loadInitialData failed:', err);
-    setSyncStatus('login', 'error', 'Offline — using local data');
-    jobs = JSON.parse(localStorage.getItem('jobs') || '[]');
-    entries = JSON.parse(localStorage.getItem('entries') || '[]');
-    workers = JSON.parse(localStorage.getItem('workers') || '[]');
-    tasks = JSON.parse(localStorage.getItem('tasks') || '[]');
-    recurringJobs = JSON.parse(localStorage.getItem('recurringJobs') || '[]');
-    absenceTypes = JSON.parse(localStorage.getItem('absenceTypes') || '[]');
-    overtimeRequests = JSON.parse(localStorage.getItem('overtimeRequests') || '[]');
-    recurringJobs = JSON.parse(localStorage.getItem('recurringJobs') || '[]').map(j => ({ ...j, assignedTo: String(j.assignedTo || '') }));
-    absenceTypes = JSON.parse(localStorage.getItem('absenceTypes') || '[]');
-    overtimeRequests = JSON.parse(localStorage.getItem('overtimeRequests') || '[]');
-    populateWorkerDropdown();
-  });
-}
-
 async function flushQueue() {
   if (!syncQueue.length || !SCRIPT_URL || !navigator.onLine) return;
   const toSync = [...syncQueue];
   for (const item of toSync) {
     try {
-      await api(item.action, item.payload);
+      await api(item.action, { ...item.payload, token: item.token, _queued: true });
       syncQueue = syncQueue.filter(q => q._qid !== item._qid);
       localStorage.setItem('syncQueue', JSON.stringify(syncQueue));
     } catch (e) {
@@ -991,7 +931,7 @@ function queueOrSend(action, payload) {
         return;
       } catch (e) { /* fall through to queue */ }
     }
-    const item = { action, payload, _qid: Date.now() + Math.random() };
+    const item = { action, payload, token: currentToken(), _qid: Date.now() + Math.random() };
     syncQueue.push(item);
     localStorage.setItem('syncQueue', JSON.stringify(syncQueue));
     resolve({ synced: false });
@@ -1022,46 +962,57 @@ function switchTab(tab) {
 
 // ── Worker helpers ────────────────────────────────────────────────
 
-function populateWorkerDropdown() {
-  const sel = document.getElementById('worker-select');
-  const active = workers.filter(w => w.active !== false && w.active !== 'FALSE');
-  sel.innerHTML = '<option value="">Select worker...</option>' +
-    active.map(w => `<option value="${w.name}">${w.name}</option>`).join('');
-}
-
-function workerLogin() {
-  const w = document.getElementById('worker-select').value;
-  const p = document.getElementById('worker-pin').value;
-  if (!w || p.length < 4) { alert('Please select your name and enter a 4-digit PIN.'); return; }
-  const worker = workers.find(x => x.name === w);
-  if (worker && String(worker.pin) !== String(p)) { alert('Incorrect PIN. Please try again.'); return; }
-  currentWorker = w.trim().replace(/\s+/g, ' ');
+async function workerLogin() {
+  const ini = document.getElementById('worker-initials').value.trim().toUpperCase();
+  const p = document.getElementById('worker-pin').value.trim();
+  if (!ini || !/^\d{4}$/.test(p)) { alert('Enter your initials and your 4-digit PIN.'); return; }
+  const btn = document.querySelector('#login-screen .btn-primary');
+  if (btn) { btn.textContent = 'Signing in...'; btn.disabled = true; }
+  let result;
+  try {
+    result = await api('workerLogin', { initials: ini, pin: p });
+  } catch (err) {
+    alert(/fetch|network|HTTP/i.test(err.message) ? 'Could not connect — check your internet connection' : err.message);
+    return;
+  } finally {
+    if (btn) { btn.textContent = 'Sign in'; btn.disabled = false; }
+  }
+  if (!result || !result.success) { alert((result && result.error) || 'Initials or PIN not recognised'); return; }
+  workerToken = result.token;
+  currentWorkerRole = result.role === 'manager' ? 'manager' : 'worker';
+  currentWorker = String(result.name).trim().replace(/\s+/g, ' ');
+  document.getElementById('worker-pin').value = '';
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('timesheet-screen').style.display = 'block';
-  document.getElementById('worker-greeting').textContent = 'Hello, ' + w;
+  document.getElementById('worker-greeting').textContent = 'Hello, ' + currentWorker;
   document.getElementById('entry-date').value = new Date().toISOString().split('T')[0];
   const approvalsBtn = document.getElementById('worker-approvals-toggle');
   if (approvalsBtn) {
-    approvalsBtn.style.display = currentWorker.trim().toLowerCase() === 'chris rosier' ? 'inline-block' : 'none';
+    approvalsBtn.style.display = currentWorkerRole === 'manager' ? 'inline-block' : 'none';
     approvalsBtn.textContent = 'Weekly Approvals';
   }
   document.getElementById('worker-entries-section').style.display = 'block';
   document.getElementById('worker-approvals-section').style.display = 'none';
+  setSyncStatus('worker', 'pending', 'Loading...');
+  await pollJobs();
   populateJobDropdown();
   renderEntriesByDate();
-  setSyncStatus('worker', syncQueue.length ? 'pending' : 'synced',
-    syncQueue.length ? syncQueue.length + ' entries pending sync' : 'Synced');
-    if (pollTimer) clearInterval(pollTimer);
-  	pollTimer = setInterval(pollJobs, POLL_INTERVAL_MS);
-  	setTimeout(updateHoursPlaceholder, 500);
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(pollJobs, POLL_INTERVAL_MS);
+  setTimeout(updateHoursPlaceholder, 500);
 }
 
 function workerLogout() {
   currentWorker = null;
+  workerToken = null;
+  currentWorkerRole = 'worker';
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  if (!officeToken) { entries = []; overtimeRequests = []; weekSubmissions = []; }
+  ['entries', 'overtimeRequests', 'weekSubmissions'].forEach(k => localStorage.removeItem(k));
   document.getElementById('login-screen').style.display = 'block';
   document.getElementById('timesheet-screen').style.display = 'none';
   document.getElementById('worker-pin').value = '';
+  document.getElementById('worker-initials').value = '';
 }
 
 async function pollJobs() {
@@ -1085,7 +1036,7 @@ async function pollJobs() {
       overtimeStart: toHHMM(e.overtimeStart),
       overtimeEnd: toHHMM(e.overtimeEnd)
     })).filter(e => !pendingDeleteEntryIds.has(String(e.id)));
-    syncQueue.forEach(q => { if (q.payload?.entry && !entries.find(e => e.id === q.payload.entry.id)) entries.push(q.payload.entry); });
+    syncQueue.forEach(q => { if (q.payload?.entry && q.payload.entry.worker === currentWorker && !entries.find(e => e.id === q.payload.entry.id)) entries.push(q.payload.entry); });
     // Guard against a lagging server read silently dropping an entry that
     // already synced successfully — see trackRecentEntry for why this exists.
     recentlyCreatedEntries = recentlyCreatedEntries.filter(r => Date.now() - r.at < RECENT_ENTRY_WINDOW_MS);
@@ -1175,7 +1126,7 @@ function expandAssignedTo(assignedTo) {
 function populateJobDropdown() {
   const sel = document.getElementById('job-select');
   const open = jobs.filter(j => j.open);
-  const isManager = (currentWorker || '').trim().toLowerCase().replace(/\s+/g, ' ') === 'chris rosier';
+  const isManager = currentWorkerRole === 'manager';
   let html = '<option value="">Select a job...</option>';
 
   if (isManager) {
@@ -1817,7 +1768,7 @@ function renderWeek(wc) {
                     const absTypes = absenceTypes.filter(a => a.active !== false && a.active !== 'FALSE');
                     const fmt = j => `<option value="${j.id}" ${j.id === e.jobId ? 'selected' : ''}>${j.id} · ${propLabel(j.property || j.name || '')} · ${(j.description || j.name || '').slice(0,40)}</option>`;
                     let html = '';
-                    if ((currentWorker || '').trim().toLowerCase().replace(/\s+/g, ' ') === 'chris rosier') {
+                    if (currentWorkerRole === 'manager') {
                       if (openJobs.length) html += `<optgroup label="Active Work Orders">${openJobs.map(fmt).join('')}</optgroup>`;
                       const activeTasks = tasks.filter(t => (t.active !== false && t.active !== 'FALSE') || t.id === e.jobId);
                       if (activeTasks.length) html += `<optgroup label="Tasks">${activeTasks.map(fmt).join('')}</optgroup>`;
@@ -1919,7 +1870,7 @@ function toggleEditWeek(id) {
   if (row) row.style.display = row.style.display === 'none' ? 'table-row' : 'none';
 }
 
-// ── Bank Holidays — England & Wales, live from gov.uk (see loadInitialData) ──
+// ── Bank Holidays — England & Wales, live from gov.uk (see pollJobs / refreshOffice) ──
 // This hardcoded list is only the emergency fallback for a first-ever load
 // with no network and no prior cached data; it's overwritten as soon as a
 // live list is available from the backend (which fetches gov.uk server-side
@@ -2172,37 +2123,47 @@ function showToast(id) {
 // ── Office ────────────────────────────────────────────────────────
 
 async function officeLogin() {
-  const user = document.getElementById('office-user-select').value;
+  const ini = document.getElementById('office-initials').value.trim().toUpperCase();
   const p = document.getElementById('office-pin').value;
-  if (!user) { alert('Please select a user'); return; }
-  if (!p) { alert('Enter a password'); return; }
+  if (!ini || !p) { alert('Enter your initials and password.'); return; }
   const btn = document.querySelector('#office-login-screen .btn-primary');
   if (btn) { btn.textContent = 'Signing in...'; btn.disabled = true; }
+  let result;
   try {
-    const result = await api('officeLogin', { user, password: p });
-    if (result.success) {
-      currentOfficeUser = user;
-      document.getElementById('office-login-screen').style.display = 'none';
-      document.getElementById('office-screen').style.display = 'block';
-      document.querySelector('.app').classList.add('office-wide');
-      document.getElementById('office-user-display').textContent = user;
-      refreshOffice();
-    } else {
-      alert('Incorrect password');
-    }
+    result = await api('officeLogin', { initials: ini, password: p });
   } catch (err) {
-    alert('Could not connect — check your internet connection');
+    alert(/fetch|network|HTTP/i.test(err.message) ? 'Could not connect — check your internet connection' : err.message);
+    return;
   } finally {
     if (btn) { btn.textContent = 'Sign in'; btn.disabled = false; }
   }
+  if (!result || !result.success) { alert((result && result.error) || 'Initials or password not recognised'); return; }
+  officeToken = result.token;
+  currentOfficeUser = result.name;
+  currentOfficeRole = result.role === 'admin' ? 'admin' : 'office';
+  currentOfficeInitials = result.initials;
+  document.getElementById('office-pin').value = '';
+  document.getElementById('office-login-screen').style.display = 'none';
+  document.getElementById('office-screen').style.display = 'block';
+  document.querySelector('.app').classList.add('office-wide');
+  document.getElementById('office-user-display').textContent = currentOfficeUser + (currentOfficeRole === 'admin' ? ' (Admin)' : '');
+  const ouCard = document.getElementById('office-users-card');
+  if (ouCard) ouCard.style.display = currentOfficeRole === 'admin' ? '' : 'none';
+  refreshOffice();
 }
 
 function officeLogout() {
   currentOfficeUser = null;
+  officeToken = null;
+  currentOfficeRole = 'office';
+  currentOfficeInitials = '';
+  if (!workerToken) { entries = []; overtimeRequests = []; weekSubmissions = []; }
   document.getElementById('office-login-screen').style.display = 'block';
   document.getElementById('office-screen').style.display = 'none';
   document.getElementById('office-pin').value = '';
-  document.getElementById('office-user-select').value = '';
+  document.getElementById('office-initials').value = '';
+  const ouCard = document.getElementById('office-users-card');
+  if (ouCard) ouCard.style.display = 'none';
 }
 
 async function refreshOffice() {
@@ -3123,7 +3084,7 @@ async function submitOfficeEntry() {
   if (synced) setSyncStatus('office', 'synced', 'Entry saved to Sheets — add another or click Cancel when done');
 }
 
-function isOfficeAdmin_() { return (currentOfficeUser || '').trim().toLowerCase() === 'admin'; }
+function isOfficeAdmin_() { return !!officeToken && currentOfficeRole === 'admin'; }
 
 async function deleteEntry(id, isOffice) {
   const target = entries.find(e => e.id === id);
@@ -3686,7 +3647,7 @@ function renderOvertimeTab() {
   const approved = overtimeRequests.filter(o => o.status === 'approved').filter(inRange).sort(byDateAsc);
   const declined = overtimeRequests.filter(o => o.status === 'declined').filter(inRange).sort(byDateAsc);
 
-  const isAdminView = (currentOfficeUser || '').trim().toLowerCase() === 'admin';
+  const isAdminView = isOfficeAdmin_();
 
   function otDayLabel(dateStr) {
     const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -3917,6 +3878,7 @@ function switchOfficeTab(tab) {
   if (tab === 'absences') populateAbsenceEntryForm();
   if (tab === 'entries') renderOfficeEntries();
   if (tab === 'recurring') renderRecurringJobsList();
+  if (tab === 'workers' && isOfficeAdmin_()) renderOfficeUsers();
   if (tab === 'overtime') renderOvertimeTab();
   if (tab === 'weekapprovals') renderWeekApprovalsTab();
   if (tab === 'wohours') renderWOHoursTab();
@@ -3927,62 +3889,137 @@ function switchOfficeTab(tab) {
 function renderWorkersList() {
   const el = document.getElementById('workers-list');
   if (!workers.length) { el.innerHTML = '<p class="text-muted">No workers yet.</p>'; return; }
-  el.innerHTML = workers.map(w => {
+  el.innerHTML = workers.map((w, i) => {
     const active = w.active !== false && w.active !== 'FALSE';
+    const ini = w.initials || '';
     return `
     <div class="entry-row" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-      <div style="flex:1;">
+      <div style="flex:1;min-width:180px;">
         <span style="font-size:13px;font-weight:500;">${w.name}</span>
         <span class="badge ${active ? 'badge-open' : 'badge-done'}" style="margin-left:8px;">${active ? 'Active' : 'Inactive'}</span>
+        ${w.role === 'manager' ? '<span class="badge" style="margin-left:4px;background:var(--color-background-info);color:var(--color-text-info);">Manager</span>' : ''}
+        ${w.hasPin ? '' : '<span class="badge" style="margin-left:4px;background:#fdecea;color:var(--color-text-error);">No PIN</span>'}
       </div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="text-muted" style="font-size:12px;">PIN: <strong>${w.pin}</strong></span>
-        <input type="text" id="pin-reset-${w.name.replace(/\s/g,'_')}" placeholder="New PIN" maxlength="4"
-          style="width:80px;letter-spacing:3px;font-size:12px;padding:4px 8px;">
-        <button class="btn btn-sm" onclick="resetPin('${w.name}')">Reset PIN</button>
-        <button class="btn btn-sm" onclick="toggleWorker('${w.name}', ${active})">${active ? 'Deactivate' : 'Reactivate'}</button>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <input type="text" id="wk-ini-${i}" value="${ini}" maxlength="5" title="Initials" style="width:64px;font-size:12px;padding:4px 8px;text-transform:uppercase;">
+        <select id="wk-role-${i}" style="width:auto;font-size:12px;padding:4px 6px;">
+          <option value="worker" ${w.role !== 'manager' ? 'selected' : ''}>Worker</option>
+          <option value="manager" ${w.role === 'manager' ? 'selected' : ''}>Manager</option>
+        </select>
+        <button class="btn btn-sm" onclick="saveWorkerDetails(${i})">Save</button>
+        <input type="password" id="wk-pin-${i}" placeholder="New PIN" maxlength="4" inputmode="numeric" autocomplete="new-password" style="width:84px;letter-spacing:3px;font-size:12px;padding:4px 8px;">
+        <button class="btn btn-sm" onclick="setWorkerPinFromOffice(${i})">Set PIN</button>
+        <button class="btn btn-sm" onclick="toggleWorker(${jsArg(w.name)}, ${active})">${active ? 'Deactivate' : 'Reactivate'}</button>
       </div>
     </div>`;
   }).join('');
 }
 
-async function addWorker() {
-  const name = document.getElementById('new-worker-name').value.trim();
-  const pin = document.getElementById('new-worker-pin').value.trim();
-  if (!name) { alert('Please enter a name.'); return; }
-  if (pin.length !== 4 || isNaN(pin)) { alert('PIN must be exactly 4 digits.'); return; }
-  if (workers.find(w => w.name.toLowerCase() === name.toLowerCase())) { alert('A worker with that name already exists.'); return; }
-  const worker = { name, pin, active: true };
-  workers.push(worker);
-  localStorage.setItem('workers', JSON.stringify(workers));
-  document.getElementById('new-worker-name').value = '';
-  document.getElementById('new-worker-pin').value = '';
-  renderWorkersList();
-  const { synced } = await queueOrSend('addWorker', { worker });
-  if (synced) setSyncStatus('office', 'synced', 'Worker saved to Sheets');
+async function officeCall(action, payload, okText) {
+  try {
+    const res = await api(action, payload);
+    if (okText) setSyncStatus('office', 'synced', okText);
+    return res;
+  } catch (err) {
+    alert(err.message || 'Could not save — try again');
+    return null;
+  }
 }
 
-async function resetPin(name) {
-  const inputId = 'pin-reset-' + name.replace(/\s/g, '_');
-  const newPin = document.getElementById(inputId).value.trim();
-  if (newPin.length !== 4 || isNaN(newPin)) { alert('New PIN must be exactly 4 digits.'); return; }
-  const worker = workers.find(w => w.name === name);
-  if (!worker) return;
-  worker.pin = newPin;
-  localStorage.setItem('workers', JSON.stringify(workers));
-  renderWorkersList();
-  const { synced } = await queueOrSend('updateWorker', { worker });
-  if (synced) setSyncStatus('office', 'synced', 'PIN updated in Sheets');
+async function addWorker() {
+  const name = document.getElementById('new-worker-name').value.trim();
+  const initials = document.getElementById('new-worker-initials').value.trim().toUpperCase();
+  const pin = document.getElementById('new-worker-pin').value.trim();
+  const role = document.getElementById('new-worker-role').value;
+  if (!name || !initials) { alert('Enter a name and initials.'); return; }
+  if (!/^\d{4}$/.test(pin)) { alert('PIN must be exactly 4 digits.'); return; }
+  const res = await officeCall('addWorker', { worker: { name, initials, pin, role } }, 'Worker added');
+  if (!res) return;
+  ['new-worker-name', 'new-worker-initials', 'new-worker-pin'].forEach(id => document.getElementById(id).value = '');
+  await refreshOffice();
+}
+
+async function saveWorkerDetails(i) {
+  const w = workers[i];
+  if (!w) return;
+  const initials = document.getElementById('wk-ini-' + i).value.trim().toUpperCase();
+  const role = document.getElementById('wk-role-' + i).value;
+  const res = await officeCall('setWorkerDetails', { name: w.name, initials, role }, 'Worker updated');
+  if (res) { w.initials = initials; w.role = role; renderWorkersList(); }
+}
+
+async function setWorkerPinFromOffice(i) {
+  const w = workers[i];
+  if (!w) return;
+  const pin = document.getElementById('wk-pin-' + i).value.trim();
+  if (!/^\d{4}$/.test(pin)) { alert('PIN must be exactly 4 digits.'); return; }
+  const res = await officeCall('setWorkerPin', { name: w.name, pin }, 'PIN set for ' + w.name);
+  if (res) { w.hasPin = true; renderWorkersList(); }
 }
 
 async function toggleWorker(name, currentlyActive) {
   const worker = workers.find(w => w.name === name);
   if (!worker) return;
-  worker.active = !currentlyActive;
-  localStorage.setItem('workers', JSON.stringify(workers));
-  renderWorkersList();
-  const { synced } = await queueOrSend('updateWorker', { worker });
-  if (synced) setSyncStatus('office', 'synced', 'Worker updated in Sheets');
+  const res = await officeCall('updateWorker', { worker: { name, active: !currentlyActive } }, 'Worker updated');
+  if (res) { worker.active = !currentlyActive; renderWorkersList(); }
+}
+
+// ── Office users (admin only)
+let officeUsers = [];
+async function renderOfficeUsers() {
+  const el = document.getElementById('office-users-list');
+  if (!el) return;
+  const res = await officeCall('listOfficeUsers', {});
+  if (!res) return;
+  officeUsers = res.users || [];
+  el.innerHTML = officeUsers.map((u, i) => `
+    <div class="entry-row" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:180px;">
+        <span style="font-size:13px;font-weight:500;">${u.name}</span>
+        <span class="text-muted" style="font-size:12px;margin-left:6px;">${u.initials}</span>
+        <span class="badge ${u.role === 'admin' ? 'badge-done' : 'badge-open'}" style="margin-left:8px;">${u.role === 'admin' ? 'Admin' : 'Office'}</span>
+        ${u.hasPassword ? '' : '<span class="badge" style="margin-left:4px;background:#fdecea;color:var(--color-text-error);">No password</span>'}
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <select id="ou-role-${i}" style="width:auto;font-size:12px;padding:4px 6px;">
+          <option value="office" ${u.role !== 'admin' ? 'selected' : ''}>Office</option>
+          <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
+        </select>
+        <input type="password" id="ou-pw-${i}" placeholder="New password" autocomplete="new-password" style="width:150px;font-size:12px;padding:4px 8px;">
+        <button class="btn btn-sm" onclick="saveOfficeUserRow(${i})">Save</button>
+        ${u.initials === currentOfficeInitials ? '' : `<button class="btn btn-sm" style="color:var(--color-text-error);border-color:var(--color-border-error);" onclick="removeOfficeUserRow(${i})">Remove</button>`}
+      </div>
+    </div>`).join('') || '<p class="text-muted">No office users.</p>';
+}
+
+async function saveOfficeUserRow(i) {
+  const u = officeUsers[i];
+  if (!u) return;
+  const password = document.getElementById('ou-pw-' + i).value;
+  const role = document.getElementById('ou-role-' + i).value;
+  if (password && password.length < 8) { alert('Passwords must be at least 8 characters.'); return; }
+  const res = await officeCall('saveOfficeUser', { user: { originalInitials: u.initials, initials: u.initials, name: u.name, role, password } }, 'Office user saved');
+  if (res) renderOfficeUsers();
+}
+
+async function removeOfficeUserRow(i) {
+  const u = officeUsers[i];
+  if (!u || !confirm('Remove ' + u.name + '? They will no longer be able to sign in.')) return;
+  const res = await officeCall('removeOfficeUser', { initials: u.initials }, 'Office user removed');
+  if (res) renderOfficeUsers();
+}
+
+async function addOfficeUser() {
+  const name = document.getElementById('new-ou-name').value.trim();
+  const initials = document.getElementById('new-ou-initials').value.trim().toUpperCase();
+  const password = document.getElementById('new-ou-password').value;
+  const role = document.getElementById('new-ou-role').value;
+  if (!name || !initials) { alert('Enter a name and initials.'); return; }
+  if (password.length < 8) { alert('Passwords must be at least 8 characters.'); return; }
+  const res = await officeCall('saveOfficeUser', { user: { name, initials, role, password } }, 'Office user added');
+  if (!res) return;
+  ['new-ou-name', 'new-ou-initials', 'new-ou-password'].forEach(id => document.getElementById(id).value = '');
+  renderOfficeUsers();
 }
 
 async function exportXLSX() {
