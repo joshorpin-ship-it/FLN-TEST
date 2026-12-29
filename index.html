@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <!-- TEST BUILD -->
-<!-- BUILD MARKER: V81-01 (Security: initials + PIN/password sign-in, signed session tokens, hashed PINs/passwords, server-side role checks; office sets PINs, admin manages office users) | prev V80-24 (Approved overtime entries are locked: no Edit anywhere, Delete for Admin only) | prev V80-23 (Editing an entry's hours above the 8h/day limit now opens the overtime request: hours up to 8 stay normal, the excess goes to an overtime request) | prev V80-22 (Overtime approval is now safe to repeat: server locks and ignores an already-processed review, so a retried or repeated Approve no longer creates a duplicate entry; approval errors reset the buttons) | prev V80-21 (Declined overtime no longer shows rate, approve-rate or split controls) | prev V80-20 (Submitted/approved week locks normal entries only; overtime can still be posted) | prev V80-19 (OT rate activity log now records the specific action: split, merge, rate change, lock/unlock, driving cancel/restore, with segment and worker/WO/date) | prev V80-18 (Merged V80-06/07 from live: 8h/day OT split with normal-part entry, OT pending badge by entryId) | prev V80-17 (Timesheet CSV: split OT rows now report the segment's own hours in the Hours column; separate Rate Hours column removed to prevent double-reporting) -->
+<!-- BUILD MARKER: V81-02 (Temporary PINs/passwords: office issues a one-off temp, user must choose their own on first sign-in) | prev V81-01 (Security: initials + PIN/password sign-in, signed session tokens, hashed PINs/passwords, server-side role checks; office sets PINs, admin manages office users) | prev V80-24 (Approved overtime entries are locked: no Edit anywhere, Delete for Admin only) | prev V80-23 (Editing an entry's hours above the 8h/day limit now opens the overtime request: hours up to 8 stay normal, the excess goes to an overtime request) | prev V80-22 (Overtime approval is now safe to repeat: server locks and ignores an already-processed review, so a retried or repeated Approve no longer creates a duplicate entry; approval errors reset the buttons) | prev V80-21 (Declined overtime no longer shows rate, approve-rate or split controls) | prev V80-20 (Submitted/approved week locks normal entries only; overtime can still be posted) | prev V80-19 (OT rate activity log now records the specific action: split, merge, rate change, lock/unlock, driving cancel/restore, with segment and worker/WO/date) | prev V80-18 (Merged V80-06/07 from live: 8h/day OT split with normal-part entry, OT pending badge by entryId) | prev V80-17 (Timesheet CSV: split OT rows now report the segment's own hours in the Hours column; separate Rate Hours column removed to prevent double-reporting) -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>TEST — Fairlawne Timesheet App</title>
@@ -707,10 +707,6 @@ textarea { height: 60px; resize: none; }
               <input type="text" id="new-worker-initials" placeholder="e.g. DS" maxlength="5" style="text-transform:uppercase;">
             </div>
             <div>
-              <label style="margin-top:0;">PIN</label>
-              <input type="password" id="new-worker-pin" placeholder="4 digits" maxlength="4" inputmode="numeric" autocomplete="new-password" style="letter-spacing:4px;">
-            </div>
-            <div>
               <label style="margin-top:0;">Role</label>
               <select id="new-worker-role"><option value="worker">Worker</option><option value="manager">Manager (approves weeks)</option></select>
             </div>
@@ -730,7 +726,6 @@ textarea { height: 60px; resize: none; }
           <div class="grid2">
             <div><label style="margin-top:0;">Name</label><input type="text" id="new-ou-name" placeholder="e.g. Ben Collins"></div>
             <div><label style="margin-top:0;">Initials</label><input type="text" id="new-ou-initials" placeholder="e.g. BC" maxlength="5" style="text-transform:uppercase;"></div>
-            <div><label style="margin-top:0;">Password</label><input type="password" id="new-ou-password" placeholder="At least 8 characters" autocomplete="new-password"></div>
             <div><label style="margin-top:0;">Role</label><select id="new-ou-role"><option value="office">Office</option><option value="admin">Admin</option></select></div>
           </div>
           <div class="form-footer"><button class="btn btn-primary" onclick="addOfficeUser()">Add user</button></div>
@@ -741,6 +736,22 @@ textarea { height: 60px; resize: none; }
     </div>
   </div>
 
+</div>
+
+<!-- ── NEW PIN / PASSWORD MODAL ── -->
+<div id="newcred-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:110;align-items:center;justify-content:center;">
+  <div style="background:var(--color-background-primary);border-radius:var(--border-radius-lg);padding:1.5rem;max-width:380px;width:90%;box-shadow:0 8px 32px rgba(0,0,0,0.18);">
+    <p style="font-size:15px;font-weight:500;margin-bottom:0.5rem;" id="newcred-title">Choose a new PIN</p>
+    <p class="text-muted" style="font-size:13px;margin-bottom:1rem;" id="newcred-msg"></p>
+    <label style="margin-top:0;" id="newcred-label1">New PIN</label>
+    <input type="password" id="newcred-1" autocomplete="new-password">
+    <label id="newcred-label2">Confirm</label>
+    <input type="password" id="newcred-2" autocomplete="new-password" onkeydown="if(event.key==='Enter'){event.preventDefault();submitNewCred();}">
+    <div style="display:flex;gap:8px;margin-top:1rem;">
+      <button class="btn btn-primary" id="newcred-btn" onclick="submitNewCred()">Save and sign in</button>
+      <button class="btn" onclick="closeNewCred()">Cancel</button>
+    </div>
+  </div>
 </div>
 
 <!-- ── OVERTIME MODAL ── -->
@@ -962,6 +973,55 @@ function switchTab(tab) {
 
 // ── Worker helpers ────────────────────────────────────────────────
 
+let newCredCtx = null;
+function openNewCred(kind, initials, current, name) {
+  newCredCtx = { kind, initials, current };
+  const pin = kind === 'worker';
+  document.getElementById('newcred-title').textContent = pin ? 'Choose your own PIN' : 'Choose your own password';
+  document.getElementById('newcred-msg').textContent = 'Welcome ' + name + '. You signed in with a temporary ' + (pin ? 'PIN' : 'password') + ', so choose your own before carrying on.' + (pin ? ' Use 4 digits, and avoid repeated or sequential numbers.' : ' Use at least 8 characters.');
+  document.getElementById('newcred-label1').textContent = pin ? 'New PIN' : 'New password';
+  document.getElementById('newcred-label2').textContent = pin ? 'Confirm new PIN' : 'Confirm new password';
+  ['newcred-1', 'newcred-2'].forEach(id => {
+    const el = document.getElementById(id);
+    el.value = '';
+    el.maxLength = pin ? 4 : 100;
+    el.inputMode = pin ? 'numeric' : 'text';
+    el.style.letterSpacing = pin ? '4px' : '';
+  });
+  document.getElementById('newcred-modal').style.display = 'flex';
+  setTimeout(() => document.getElementById('newcred-1').focus(), 50);
+}
+function closeNewCred() {
+  newCredCtx = null;
+  document.getElementById('newcred-modal').style.display = 'none';
+  document.getElementById('worker-pin').value = '';
+  document.getElementById('office-pin').value = '';
+}
+async function submitNewCred() {
+  if (!newCredCtx) return;
+  const a = document.getElementById('newcred-1').value, b = document.getElementById('newcred-2').value;
+  const pin = newCredCtx.kind === 'worker';
+  if (pin && !/^\d{4}$/.test(a)) { alert('Your PIN must be 4 digits.'); return; }
+  if (!pin && a.length < 8) { alert('Your password must be at least 8 characters.'); return; }
+  if (a !== b) { alert('The two entries do not match.'); return; }
+  const btn = document.getElementById('newcred-btn');
+  btn.disabled = true; btn.textContent = 'Saving...';
+  let res;
+  try {
+    res = pin
+      ? await api('setOwnWorkerPin', { initials: newCredCtx.initials, currentPin: newCredCtx.current, newPin: a })
+      : await api('setOwnOfficePassword', { initials: newCredCtx.initials, currentPassword: newCredCtx.current, newPassword: a });
+  } catch (err) {
+    alert(err.message || 'Could not save — try again');
+    return;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Save and sign in';
+  }
+  const kind = newCredCtx.kind;
+  closeNewCred();
+  if (kind === 'worker') await finishWorkerLogin(res); else finishOfficeLogin(res);
+}
+
 async function workerLogin() {
   const ini = document.getElementById('worker-initials').value.trim().toUpperCase();
   const p = document.getElementById('worker-pin').value.trim();
@@ -978,6 +1038,11 @@ async function workerLogin() {
     if (btn) { btn.textContent = 'Sign in'; btn.disabled = false; }
   }
   if (!result || !result.success) { alert((result && result.error) || 'Initials or PIN not recognised'); return; }
+  if (result.mustChange) { openNewCred('worker', ini, p, result.name); return; }
+  await finishWorkerLogin(result);
+}
+
+async function finishWorkerLogin(result) {
   workerToken = result.token;
   currentWorkerRole = result.role === 'manager' ? 'manager' : 'worker';
   currentWorker = String(result.name).trim().replace(/\s+/g, ' ');
@@ -2138,6 +2203,11 @@ async function officeLogin() {
     if (btn) { btn.textContent = 'Sign in'; btn.disabled = false; }
   }
   if (!result || !result.success) { alert((result && result.error) || 'Initials or password not recognised'); return; }
+  if (result.mustChange) { openNewCred('office', ini, p, result.name); return; }
+  finishOfficeLogin(result);
+}
+
+function finishOfficeLogin(result) {
   officeToken = result.token;
   currentOfficeUser = result.name;
   currentOfficeRole = result.role === 'admin' ? 'admin' : 'office';
@@ -3898,7 +3968,7 @@ function renderWorkersList() {
         <span style="font-size:13px;font-weight:500;">${w.name}</span>
         <span class="badge ${active ? 'badge-open' : 'badge-done'}" style="margin-left:8px;">${active ? 'Active' : 'Inactive'}</span>
         ${w.role === 'manager' ? '<span class="badge" style="margin-left:4px;background:var(--color-background-info);color:var(--color-text-info);">Manager</span>' : ''}
-        ${w.hasPin ? '' : '<span class="badge" style="margin-left:4px;background:#fdecea;color:var(--color-text-error);">No PIN</span>'}
+        ${!w.hasPin ? '<span class="badge" style="margin-left:4px;background:#fdecea;color:var(--color-text-error);">No PIN</span>' : w.tempPin ? '<span class="badge" style="margin-left:4px;background:#fff8e1;color:var(--color-text-warning);">Temp PIN issued</span>' : ''}
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
         <input type="text" id="wk-ini-${i}" value="${ini}" maxlength="5" title="Initials" style="width:64px;font-size:12px;padding:4px 8px;text-transform:uppercase;">
@@ -3907,8 +3977,7 @@ function renderWorkersList() {
           <option value="manager" ${w.role === 'manager' ? 'selected' : ''}>Manager</option>
         </select>
         <button class="btn btn-sm" onclick="saveWorkerDetails(${i})">Save</button>
-        <input type="password" id="wk-pin-${i}" placeholder="New PIN" maxlength="4" inputmode="numeric" autocomplete="new-password" style="width:84px;letter-spacing:3px;font-size:12px;padding:4px 8px;">
-        <button class="btn btn-sm" onclick="setWorkerPinFromOffice(${i})">Set PIN</button>
+        <button class="btn btn-sm" onclick="issueTempPin(${i})">${w.hasPin ? 'Reset PIN' : 'Issue PIN'}</button>
         <button class="btn btn-sm" onclick="toggleWorker(${jsArg(w.name)}, ${active})">${active ? 'Deactivate' : 'Reactivate'}</button>
       </div>
     </div>`;
@@ -3929,14 +3998,13 @@ async function officeCall(action, payload, okText) {
 async function addWorker() {
   const name = document.getElementById('new-worker-name').value.trim();
   const initials = document.getElementById('new-worker-initials').value.trim().toUpperCase();
-  const pin = document.getElementById('new-worker-pin').value.trim();
   const role = document.getElementById('new-worker-role').value;
   if (!name || !initials) { alert('Enter a name and initials.'); return; }
-  if (!/^\d{4}$/.test(pin)) { alert('PIN must be exactly 4 digits.'); return; }
-  const res = await officeCall('addWorker', { worker: { name, initials, pin, role } }, 'Worker added');
+  const res = await officeCall('addWorker', { worker: { name, initials, role } }, 'Worker added');
   if (!res) return;
-  ['new-worker-name', 'new-worker-initials', 'new-worker-pin'].forEach(id => document.getElementById(id).value = '');
+  ['new-worker-name', 'new-worker-initials'].forEach(id => document.getElementById(id).value = '');
   await refreshOffice();
+  showTempCredential(name, 'PIN', res.tempPin);
 }
 
 async function saveWorkerDetails(i) {
@@ -3948,13 +4016,19 @@ async function saveWorkerDetails(i) {
   if (res) { w.initials = initials; w.role = role; renderWorkersList(); }
 }
 
-async function setWorkerPinFromOffice(i) {
+function showTempCredential(who, label, value) {
+  alert('Temporary ' + label + ' for ' + who + ':\n\n' + value + '\n\nGive this to them in person. It only shows once — they will be asked to choose their own the first time they sign in.');
+}
+
+async function issueTempPin(i) {
   const w = workers[i];
   if (!w) return;
-  const pin = document.getElementById('wk-pin-' + i).value.trim();
-  if (!/^\d{4}$/.test(pin)) { alert('PIN must be exactly 4 digits.'); return; }
-  const res = await officeCall('setWorkerPin', { name: w.name, pin }, 'PIN set for ' + w.name);
-  if (res) { w.hasPin = true; renderWorkersList(); }
+  if (w.hasPin && !confirm('Reset ' + w.name + "'s PIN? Their current PIN will stop working and they'll be signed out.")) return;
+  const res = await officeCall('issueWorkerTempPin', { name: w.name }, 'Temporary PIN issued for ' + w.name);
+  if (!res) return;
+  w.hasPin = true; w.tempPin = true;
+  renderWorkersList();
+  showTempCredential(w.name, 'PIN', res.tempPin);
 }
 
 async function toggleWorker(name, currentlyActive) {
@@ -3978,15 +4052,15 @@ async function renderOfficeUsers() {
         <span style="font-size:13px;font-weight:500;">${u.name}</span>
         <span class="text-muted" style="font-size:12px;margin-left:6px;">${u.initials}</span>
         <span class="badge ${u.role === 'admin' ? 'badge-done' : 'badge-open'}" style="margin-left:8px;">${u.role === 'admin' ? 'Admin' : 'Office'}</span>
-        ${u.hasPassword ? '' : '<span class="badge" style="margin-left:4px;background:#fdecea;color:var(--color-text-error);">No password</span>'}
+        ${!u.hasPassword ? '<span class="badge" style="margin-left:4px;background:#fdecea;color:var(--color-text-error);">No password</span>' : u.mustChange ? '<span class="badge" style="margin-left:4px;background:#fff8e1;color:var(--color-text-warning);">Temp password issued</span>' : ''}
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
         <select id="ou-role-${i}" style="width:auto;font-size:12px;padding:4px 6px;">
           <option value="office" ${u.role !== 'admin' ? 'selected' : ''}>Office</option>
           <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
         </select>
-        <input type="password" id="ou-pw-${i}" placeholder="New password" autocomplete="new-password" style="width:150px;font-size:12px;padding:4px 8px;">
-        <button class="btn btn-sm" onclick="saveOfficeUserRow(${i})">Save</button>
+        <button class="btn btn-sm" onclick="saveOfficeUserRow(${i})">Save role</button>
+        <button class="btn btn-sm" onclick="resetOfficeUserRow(${i})">${u.hasPassword ? 'Reset password' : 'Issue password'}</button>
         ${u.initials === currentOfficeInitials ? '' : `<button class="btn btn-sm" style="color:var(--color-text-error);border-color:var(--color-border-error);" onclick="removeOfficeUserRow(${i})">Remove</button>`}
       </div>
     </div>`).join('') || '<p class="text-muted">No office users.</p>';
@@ -3995,11 +4069,19 @@ async function renderOfficeUsers() {
 async function saveOfficeUserRow(i) {
   const u = officeUsers[i];
   if (!u) return;
-  const password = document.getElementById('ou-pw-' + i).value;
   const role = document.getElementById('ou-role-' + i).value;
-  if (password && password.length < 8) { alert('Passwords must be at least 8 characters.'); return; }
-  const res = await officeCall('saveOfficeUser', { user: { originalInitials: u.initials, initials: u.initials, name: u.name, role, password } }, 'Office user saved');
+  const res = await officeCall('saveOfficeUser', { user: { originalInitials: u.initials, initials: u.initials, name: u.name, role } }, 'Office user saved');
   if (res) renderOfficeUsers();
+}
+
+async function resetOfficeUserRow(i) {
+  const u = officeUsers[i];
+  if (!u) return;
+  if (u.hasPassword && !confirm('Reset ' + u.name + "'s password? Their current password will stop working and they'll be signed out.")) return;
+  const res = await officeCall('resetOfficeUserPassword', { initials: u.initials }, 'Temporary password issued for ' + u.name);
+  if (!res) return;
+  renderOfficeUsers();
+  showTempCredential(u.name, 'password', res.tempPassword);
 }
 
 async function removeOfficeUserRow(i) {
@@ -4012,14 +4094,13 @@ async function removeOfficeUserRow(i) {
 async function addOfficeUser() {
   const name = document.getElementById('new-ou-name').value.trim();
   const initials = document.getElementById('new-ou-initials').value.trim().toUpperCase();
-  const password = document.getElementById('new-ou-password').value;
   const role = document.getElementById('new-ou-role').value;
   if (!name || !initials) { alert('Enter a name and initials.'); return; }
-  if (password.length < 8) { alert('Passwords must be at least 8 characters.'); return; }
-  const res = await officeCall('saveOfficeUser', { user: { name, initials, role, password } }, 'Office user added');
+  const res = await officeCall('saveOfficeUser', { user: { name, initials, role } }, 'Office user added');
   if (!res) return;
-  ['new-ou-name', 'new-ou-initials', 'new-ou-password'].forEach(id => document.getElementById(id).value = '');
+  ['new-ou-name', 'new-ou-initials'].forEach(id => document.getElementById(id).value = '');
   renderOfficeUsers();
+  showTempCredential(name, 'password', res.tempPassword);
 }
 
 async function exportXLSX() {
