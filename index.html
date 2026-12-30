@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <!-- TEST BUILD -->
-<!-- BUILD MARKER: V81-06 (Manager tabs stay in the same place between My Timesheet and the office tabs) -->
+<!-- BUILD MARKER: V81-07 (Faster loads: last 12 weeks of entries per load, older weeks fetched when a screen or export needs them; WO Hours search uses server totals) -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>TEST — Fairlawne Timesheet App</title>
@@ -831,6 +831,65 @@ let isSubmittingEntry = false;
 let isSubmittingOvertime = false;
 let isSubmittingMultiAdd = false;
 let woHoursActiveFilter = '';
+let entriesFrom = '';
+let jobWorkerHours = {};
+let historyEntries = [];
+let historyLoadedFrom = '';
+
+function normaliseEntry(e) {
+  return {
+    ...e,
+    worker: String(e.worker || '').trim().replace(/\s+/g, ' '),
+    comments: String(e.comments || ''),
+    property: String(e.property || ''),
+    description: String(e.description || ''),
+    amendments: amendmentsFromString(typeof e.amendments === 'string' ? e.amendments : JSON.stringify(e.amendments || [])),
+    isOvertime: e.isOvertime === true || e.isOvertime === 'TRUE' || e.isOvertime === 1,
+    overtimeStart: toHHMM(e.overtimeStart),
+    overtimeEnd: toHHMM(e.overtimeEnd)
+  };
+}
+
+// Entries older than the load window stay in memory once fetched, so later loads keep them
+function mergeHistory() {
+  if (!historyEntries.length) return;
+  const have = new Set(entries.map(e => String(e.id)));
+  historyEntries.forEach(e => { if (!have.has(String(e.id)) && !pendingDeleteEntryIds.has(String(e.id))) entries.push(e); });
+}
+
+function applyLoadWindow(data) {
+  if (data.entriesFrom) entriesFrom = data.entriesFrom;
+  if (data.jobWorkerHours) jobWorkerHours = data.jobWorkerHours;
+  mergeHistory();
+}
+
+function historyNeeded(from) { return !!(SCRIPT_URL && entriesFrom && from && from < entriesFrom && (!historyLoadedFrom || from < historyLoadedFrom)); }
+
+async function ensureHistory(from) {
+  if (!historyNeeded(from)) return true;
+  const d = new Date(entriesFrom + 'T12:00:00'); d.setDate(d.getDate() - 1);
+  const to = d.toISOString().slice(0, 10);
+  try {
+    const res = await api('getHistory', { from, to: historyLoadedFrom && historyLoadedFrom <= to ? historyLoadedFrom : to });
+    const got = (res.entries || []).map(normaliseEntry);
+    const have = new Set(historyEntries.map(e => String(e.id)));
+    got.forEach(e => { if (!have.has(String(e.id))) historyEntries.push(e); });
+    historyLoadedFrom = from;
+    mergeHistory();
+    return true;
+  } catch (err) {
+    alert('Could not load entries before ' + fmtShortDate(entriesFrom) + ' — ' + (err.message || 'try again'));
+    return false;
+  }
+}
+
+// Shows a loading line, fetches older entries if the range needs them, then re-renders
+function withHistory(from, el, rerender) {
+  if (!historyNeeded(from)) return false;
+  if (el) el.innerHTML = '<p class="text-muted" style="padding:0.5rem 0;">Loading older entries…</p>';
+  ensureHistory(from).then(okay => { if (okay) rerender(); });
+  return true;
+}
 
 // Protects against a real, observed race: a poll's server read can lag
 // behind a write that already genuinely succeeded (Sheets/Apps Script
@@ -1129,7 +1188,7 @@ function workerLogout() {
   workerToken = null;
   currentWorkerRole = 'worker';
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-  if (!officeToken) { entries = []; overtimeRequests = []; weekSubmissions = []; }
+  if (!officeToken) { entries = []; overtimeRequests = []; weekSubmissions = []; historyEntries = []; historyLoadedFrom = ''; }
   ['entries', 'overtimeRequests', 'weekSubmissions'].forEach(k => localStorage.removeItem(k));
   document.getElementById('login-screen').style.display = 'block';
   document.getElementById('timesheet-screen').style.display = 'none';
@@ -1167,6 +1226,7 @@ async function pollJobs() {
         entries.push(r.entry);
       }
     });
+    applyLoadWindow(data);
     recurringJobs = (data.recurringJobs || recurringJobs).map(j => ({ ...j, assignedTo: String(j.assignedTo || '') }));
     absenceTypes = data.absenceTypes || absenceTypes;
     overtimeRequests = data.overtimeRequests || overtimeRequests;
@@ -2063,6 +2123,7 @@ function renderEntriesByDate() {
   const container = document.getElementById('entries-by-date');
   const dateVal = document.getElementById('entry-date') ? document.getElementById('entry-date').value : '';
   const wc = getWeekCommencing(dateVal || new Date().toISOString().slice(0, 10));
+  if (withHistory(wc, container, renderEntriesByDate)) return;
   container.innerHTML = renderWeek(wc);
   initInlineJobSelects();
 }
@@ -2292,7 +2353,7 @@ function officeLogout() {
   officeToken = null;
   currentOfficeRole = 'office';
   currentOfficeInitials = '';
-  if (!workerToken) { entries = []; overtimeRequests = []; weekSubmissions = []; }
+  if (!workerToken) { entries = []; overtimeRequests = []; weekSubmissions = []; historyEntries = []; historyLoadedFrom = ''; }
   document.getElementById('office-login-screen').style.display = 'block';
   document.getElementById('office-screen').style.display = 'none';
   document.getElementById('office-pin').value = '';
@@ -2329,6 +2390,7 @@ async function refreshOffice() {
           entries.push(r.entry);
         }
       });
+      applyLoadWindow(data);
         recurringJobs = (data.recurringJobs || []).map(j => ({ ...j, assignedTo: String(j.assignedTo || '') }));
       tasks = (data.tasks || tasks).map(t => ({ ...t }));
     rjProperties = (data.properties || rjProperties).map(function(p) { return String(p.name || p || ''); }).filter(Boolean);
@@ -2474,7 +2536,17 @@ function renderWOHoursTab() {
   }
 
   const grouped = {};
-  relevantEntries.forEach(e => {
+  if (searchVal && Object.keys(jobWorkerHours).length) {
+    const matchIds = new Set(relevantEntries.map(e => String(e.jobId)));
+    jobs.forEach(j => {
+      const jid = String(j.id);
+      if (jid.toLowerCase().includes(searchVal) || String(j.property || '').toLowerCase().includes(searchVal) || String(j.description || '').toLowerCase().includes(searchVal)) matchIds.add(jid);
+    });
+    matchIds.forEach(jid => {
+      const byWorker = Object.assign({}, jobWorkerHours[jid] || {});
+      grouped[jid] = { total: Object.values(byWorker).reduce((s, h) => s + h, 0), byWorker };
+    });
+  } else relevantEntries.forEach(e => {
     const jid = String(e.jobId);
     const h = parseFloat(e.hours) || 0;
     if (!grouped[jid]) grouped[jid] = { total: 0, byWorker: {} };
@@ -2539,6 +2611,7 @@ function renderWOHoursTab() {
 function renderOfficeEntries() {
   const el = document.getElementById('office-entries-list');
   if (!el) return;
+  if (withHistory(document.getElementById('oe-date-from')?.value || '', el, renderOfficeEntries)) return;
 
   const workerFilter = document.getElementById('oe-worker-filter')?.value || '';
   const fromVal = document.getElementById('oe-date-from')?.value || '';
@@ -3304,6 +3377,7 @@ function renderDailyView() {
   const el = document.getElementById('daily-view-list');
   const heading = document.getElementById('daily-view-heading');
   const todayBtn = document.getElementById('daily-view-today-btn');
+  if (withHistory(dailyViewDate, document.getElementById('daily-view-list'), renderDailyView)) return;
   if (!el) return;
 
   const todayStr = dailyViewDate;
@@ -4173,6 +4247,7 @@ async function exportXLSX() {
   const workerFilter = document.getElementById('oe-worker-filter')?.value || '';
   const fromVal      = document.getElementById('oe-date-from')?.value || '';
   const toVal        = document.getElementById('oe-date-to')?.value || '';
+  if (!(await ensureHistory(fromVal))) return;
 
   const filtered = entries.filter(e => {
     if (workerFilter && e.worker !== workerFilter) return false;
@@ -4553,10 +4628,11 @@ function csvRateLabel_(seg) {
   return seg.rate ? seg.rate + 'x' : '';
 }
 
-function exportCSV() {
+async function exportCSV() {
   const workerFilter = document.getElementById('oe-worker-filter')?.value || '';
   const fromVal      = document.getElementById('oe-date-from')?.value || '';
   const toVal        = document.getElementById('oe-date-to')?.value || '';
+  if (!(await ensureHistory(fromVal))) return;
 
   const filtered = entries.filter(e => {
     if (workerFilter && e.worker !== workerFilter) return false;
