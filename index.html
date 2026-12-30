@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <!-- TEST BUILD -->
-<!-- BUILD MARKER: V81-08 (Admin-only request timer: shows each call to the server and how long it took to save) -->
+<!-- BUILD MARKER: V81-09 (Service worker: opens from the saved copy after 4s on poor signal, always picks up new versions, works offline from the latest copy) -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>TEST — Fairlawne Timesheet App</title>
@@ -4773,7 +4773,7 @@ async function exportCSV() {
 // ── Service Worker registration ───────────────────────────────────
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js')
+    navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
       .then(reg => console.log('SW registered:', reg.scope))
       .catch(err => console.log('SW registration failed:', err));
   });
