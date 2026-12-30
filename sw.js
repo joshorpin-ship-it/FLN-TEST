@@ -1,65 +1,60 @@
-// ══════════════════════════════════════════════════════════════════
-//  SERVICE WORKER — Timesheet App
-//  Caches the app shell for offline use
-// ══════════════════════════════════════════════════════════════════
+// Service worker — Fairlawne Timesheet App
+const CACHE_NAME = 'timesheet-v2';
+const SHELL = './index.html';
+const NET_TIMEOUT = 4000;
 
-const CACHE_NAME = 'timesheet-v1';
-
-// Files to cache on install
-const PRECACHE_URLS = [
-  '/',
-  '/index.html'
-];
-
-// Install — cache the app shell
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(PRECACHE_URLS))
+      .then(cache => cache.add(new Request(SHELL, { cache: 'reload' })))
       .then(() => self.skipWaiting())
   );
 });
 
-// Activate — clean up old caches
 self.addEventListener('activate', event => {
   event.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(
-        keys
-          .filter(key => key !== CACHE_NAME)
-          .map(key => caches.delete(key))
-      )
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
-// Fetch — serve from cache when offline, network first when online
 self.addEventListener('fetch', event => {
-  const url = new URL(event.request.url);
-
-  // Never intercept Google Apps Script requests — always needs network
-  if (url.hostname.includes('script.google.com')) {
-    return;
-  }
-
-  // For the app shell (HTML) — network first, fall back to cache
-  if (event.request.mode === 'navigate' || event.request.destination === 'document') {
-    event.respondWith(
-      fetch(event.request)
-        .then(response => {
-          // Update cache with fresh version
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
-          return response;
-        })
-        .catch(() => caches.match('/index.html'))
-    );
-    return;
-  }
-
-  // For everything else — cache first
-  event.respondWith(
-    caches.match(event.request)
-      .then(cached => cached || fetch(event.request))
-  );
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.hostname.endsWith('script.google.com') || url.hostname.endsWith('googleusercontent.com')) return;
+  if (req.mode === 'navigate') { event.respondWith(page(event)); return; }
+  if (url.origin === self.location.origin || url.hostname === 'cdn.jsdelivr.net') event.respondWith(asset(event));
 });
+
+function page(event) {
+  const cachedP = caches.open(CACHE_NAME).then(c => c.match(SHELL));
+  const fetched = fetch(event.request.url, { cache: 'no-cache', credentials: 'same-origin' });
+  event.waitUntil(
+    fetched.then(res => res.ok ? caches.open(CACHE_NAME).then(c => c.put(SHELL, res.clone())) : null).catch(() => {})
+  );
+  return new Promise(resolve => {
+    let done = false;
+    const finish = r => { if (!done && r) { done = true; resolve(r); } };
+    const timer = setTimeout(() => cachedP.then(finish), NET_TIMEOUT);
+    fetched.then(res => {
+      clearTimeout(timer);
+      if (res.ok) finish(res); else cachedP.then(c => finish(c || res));
+    }, () => {
+      clearTimeout(timer);
+      cachedP.then(c => finish(c || Response.error()));
+    });
+  });
+}
+
+async function asset(event) {
+  const cache = await caches.open(CACHE_NAME);
+  const hit = await cache.match(event.request);
+  const net = fetch(event.request).then(res => {
+    if (res.ok || res.type === 'opaque') cache.put(event.request, res.clone());
+    return res;
+  });
+  if (hit) { event.waitUntil(net.catch(() => {})); return hit; }
+  return net;
+}
