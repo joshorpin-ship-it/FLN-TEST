@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <!-- TEST BUILD -->
-<!-- BUILD MARKER: V81-04 (Worker initials/role and office user role save as soon as they're changed; Save buttons removed) | prev V81-03 (Temporary PIN/password shown on the page in a copyable box instead of a pop-up) | prev V81-02 (Temporary PINs/passwords: office issues a one-off temp, user must choose their own on first sign-in) | prev V81-01 (Security: initials + PIN/password sign-in, signed session tokens, hashed PINs/passwords, server-side role checks; office sets PINs, admin manages office users) | prev V80-24 (Approved overtime entries are locked: no Edit anywhere, Delete for Admin only) | prev V80-23 (Editing an entry's hours above the 8h/day limit now opens the overtime request: hours up to 8 stay normal, the excess goes to an overtime request) | prev V80-22 (Overtime approval is now safe to repeat: server locks and ignores an already-processed review, so a retried or repeated Approve no longer creates a duplicate entry; approval errors reset the buttons) | prev V80-21 (Declined overtime no longer shows rate, approve-rate or split controls) | prev V80-20 (Submitted/approved week locks normal entries only; overtime can still be posted) | prev V80-19 (OT rate activity log now records the specific action: split, merge, rate change, lock/unlock, driving cancel/restore, with segment and worker/WO/date) | prev V80-18 (Merged V80-06/07 from live: 8h/day OT split with normal-part entry, OT pending badge by entryId) | prev V80-17 (Timesheet CSV: split OT rows now report the segment's own hours in the Hours column; separate Rate Hours column removed to prevent double-reporting) -->
+<!-- BUILD MARKER: V81-05 (Manager login gets tabs: My Timesheet, Time Entries (all workers), Overtime, Weekly Approvals) -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>TEST — Fairlawne Timesheet App</title>
@@ -318,6 +318,13 @@ textarea { height: 60px; resize: none; }
         </div>
       </div>
 
+      <div class="office-subnav" id="worker-subnav" style="display:none;">
+        <button class="active" id="wtab-log" onclick="managerGo('log')">My Timesheet</button>
+        <button id="wtab-m-entries" onclick="managerGo('entries')">Time Entries</button>
+        <button id="wtab-m-overtime" onclick="managerGo('overtime')">Overtime</button>
+        <button id="wtab-m-weekapprovals" onclick="managerGo('weekapprovals')">Weekly Approvals</button>
+      </div>
+
       <div id="toast-worker" class="toast">✓ Entry saved</div>
       <div id="toast-amended" class="toast toast-warning">✓ Entry amended</div>
       <div id="toast-error" class="toast toast-error">⚠ Saved locally — will sync when online</div>
@@ -384,10 +391,10 @@ textarea { height: 60px; resize: none; }
     <div id="office-screen" style="display:none;">
       <div class="row-between form-section">
         <div>
-          <p class="section-heading">Office dashboard</p>
+          <p class="section-heading" id="office-heading">Office dashboard</p>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
-          <span class="text-muted" style="font-size:13px;">Logged in as <strong id="office-user-display"></strong></span>
+          <span class="text-muted" style="font-size:13px;" id="office-user-label">Logged in as <strong id="office-user-display"></strong></span>
           <div class="sync-status">
             <span class="sync-dot" id="office-sync-dot"></span>
             <span id="office-sync-text">—</span>
@@ -398,6 +405,7 @@ textarea { height: 60px; resize: none; }
 
       <!-- Office sub-navigation -->
       <div class="office-subnav">
+        <button onclick="managerGo('log')" id="otab-m-log" style="display:none;">My Timesheet</button>
         <button class="active" onclick="switchOfficeTab('daily')" id="otab-daily">Daily View</button>
         <button onclick="switchOfficeTab('entries')" id="otab-entries">Time Entries</button>
         <button onclick="switchOfficeTab('overtime')" id="otab-overtime">Overtime</button>
@@ -1055,13 +1063,9 @@ async function finishWorkerLogin(result) {
   document.getElementById('timesheet-screen').style.display = 'block';
   document.getElementById('worker-greeting').textContent = 'Hello, ' + currentWorker;
   document.getElementById('entry-date').value = new Date().toISOString().split('T')[0];
-  const approvalsBtn = document.getElementById('worker-approvals-toggle');
-  if (approvalsBtn) {
-    approvalsBtn.style.display = currentWorkerRole === 'manager' ? 'inline-block' : 'none';
-    approvalsBtn.textContent = 'Weekly Approvals';
-  }
   document.getElementById('worker-entries-section').style.display = 'block';
   document.getElementById('worker-approvals-section').style.display = 'none';
+  applyManagerMode(currentWorkerRole === 'manager');
   setSyncStatus('worker', 'pending', 'Loading...');
   await pollJobs();
   populateJobDropdown();
@@ -1071,7 +1075,48 @@ async function finishWorkerLogin(result) {
   setTimeout(updateHoursPlaceholder, 500);
 }
 
+const MANAGER_TABS = ['entries', 'overtime', 'weekapprovals'];
+let managerMode = false;
+
+function applyManagerMode(on) {
+  if (on && officeToken) officeLogout();
+  managerMode = on;
+  document.getElementById('worker-subnav').style.display = on ? '' : 'none';
+  const nav = document.querySelector('.nav'); if (nav) nav.style.display = on ? 'none' : '';
+  document.getElementById('otab-m-log').style.display = on ? '' : 'none';
+  document.querySelectorAll('#office-screen .office-subnav button').forEach(b => {
+    if (b.id === 'otab-m-log') return;
+    b.style.display = !on || MANAGER_TABS.includes(b.id.slice(5)) ? '' : 'none';
+  });
+  document.getElementById('office-heading').textContent = on ? 'Manager' : 'Office dashboard';
+  document.getElementById('office-user-display').textContent = on ? (currentWorker || '') : '';
+  document.getElementById('office-users-card').style.display = 'none';
+  if (on) {
+    document.getElementById('office-login-screen').style.display = 'none';
+    document.getElementById('office-screen').style.display = 'block';
+  } else {
+    document.getElementById('office-screen').style.display = 'none';
+    document.getElementById('office-login-screen').style.display = 'block';
+    switchTab('worker');
+  }
+}
+
+function managerGo(tab) {
+  if (tab !== 'log' && !managerMode) return;
+  ['log', 'm-entries', 'm-overtime', 'm-weekapprovals'].forEach(t => {
+    const b = document.getElementById('wtab-' + t);
+    if (b) b.classList.toggle('active', t === (tab === 'log' ? 'log' : 'm-' + tab));
+  });
+  document.getElementById('otab-m-log').classList.toggle('active', tab === 'log');
+  if (tab === 'log') { switchTab('worker'); renderEntriesByDate(); return; }
+  switchTab('office');
+  setSyncStatus('office', 'synced', document.getElementById('worker-sync-text').textContent);
+  renderOfficeDashboard();
+  switchOfficeTab(tab);
+}
+
 function workerLogout() {
+  if (managerMode) applyManagerMode(false);
   currentWorker = null;
   workerToken = null;
   currentWorkerRole = 'worker';
@@ -1163,6 +1208,13 @@ async function pollJobs() {
     const workerApprovalsSection = document.getElementById('worker-approvals-section');
     if (workerApprovalsSection && workerApprovalsSection.style.display !== 'none') {
       renderWeekApprovalsTab('worker-week-approvals-content');
+    }
+    if (managerMode && officeViewActive()) {
+      const a = document.activeElement;
+      if (!(a && a.closest && a.closest('#office-screen') && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) {
+        const cur = MANAGER_TABS.find(t => document.getElementById('office-tab-' + t).style.display === 'block');
+        if (cur) switchOfficeTab(cur);
+      }
     }
     await flushQueue();
     if (syncQueue.length) {
@@ -2227,6 +2279,7 @@ function finishOfficeLogin(result) {
 }
 
 function officeLogout() {
+  if (managerMode && !officeToken) { workerLogout(); return; }
   currentOfficeUser = null;
   officeToken = null;
   currentOfficeRole = 'office';
