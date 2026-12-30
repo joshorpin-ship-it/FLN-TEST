@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <!-- TEST BUILD -->
-<!-- BUILD MARKER: V81-05 (Manager login gets tabs: My Timesheet, Time Entries (all workers), Overtime, Weekly Approvals) -->
+<!-- BUILD MARKER: V81-06 (Manager tabs stay in the same place between My Timesheet and the office tabs) -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>TEST — Fairlawne Timesheet App</title>
@@ -392,6 +392,7 @@ textarea { height: 60px; resize: none; }
       <div class="row-between form-section">
         <div>
           <p class="section-heading" id="office-heading">Office dashboard</p>
+          <p class="text-muted" id="office-subtitle" style="display:none;"></p>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
           <span class="text-muted" style="font-size:13px;" id="office-user-label">Logged in as <strong id="office-user-display"></strong></span>
@@ -979,8 +980,8 @@ function switchTab(tab) {
   );
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.getElementById('view-' + tab).classList.add('active');
-  document.querySelector('.app').classList.toggle('office-wide', tab === 'office');
-  document.querySelector('.app').classList.toggle('worker-wide', tab === 'worker');
+  document.querySelector('.app').classList.toggle('office-wide', tab === 'office' || managerMode);
+  document.querySelector('.app').classList.toggle('worker-wide', tab === 'worker' && !managerMode);
 }
 
 // ── Worker helpers ────────────────────────────────────────────────
@@ -1088,7 +1089,13 @@ function applyManagerMode(on) {
     if (b.id === 'otab-m-log') return;
     b.style.display = !on || MANAGER_TABS.includes(b.id.slice(5)) ? '' : 'none';
   });
-  document.getElementById('office-heading').textContent = on ? 'Manager' : 'Office dashboard';
+  const oh = document.getElementById('office-heading');
+  oh.textContent = on ? 'Hello, ' + (currentWorker || '') : 'Office dashboard';
+  oh.className = on ? 'screen-title' : 'section-heading';
+  document.getElementById('office-subtitle').style.display = on ? '' : 'none';
+  document.getElementById('office-user-label').style.display = on ? 'none' : '';
+  document.querySelector('.app').classList.toggle('office-wide', on);
+  document.querySelector('.app').classList.toggle('worker-wide', !on);
   document.getElementById('office-user-display').textContent = on ? (currentWorker || '') : '';
   document.getElementById('office-users-card').style.display = 'none';
   if (on) {
@@ -1110,6 +1117,7 @@ function managerGo(tab) {
   document.getElementById('otab-m-log').classList.toggle('active', tab === 'log');
   if (tab === 'log') { switchTab('worker'); renderEntriesByDate(); return; }
   switchTab('office');
+  document.getElementById('office-subtitle').textContent = 'Manager · ' + document.getElementById('wtab-m-' + tab).textContent;
   setSyncStatus('office', 'synced', document.getElementById('worker-sync-text').textContent);
   renderOfficeDashboard();
   switchOfficeTab(tab);
