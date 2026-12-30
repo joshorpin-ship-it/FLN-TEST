@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <!-- TEST BUILD -->
-<!-- BUILD MARKER: V81-03 (Temporary PIN/password shown on the page in a copyable box instead of a pop-up) | prev V81-02 (Temporary PINs/passwords: office issues a one-off temp, user must choose their own on first sign-in) | prev V81-01 (Security: initials + PIN/password sign-in, signed session tokens, hashed PINs/passwords, server-side role checks; office sets PINs, admin manages office users) | prev V80-24 (Approved overtime entries are locked: no Edit anywhere, Delete for Admin only) | prev V80-23 (Editing an entry's hours above the 8h/day limit now opens the overtime request: hours up to 8 stay normal, the excess goes to an overtime request) | prev V80-22 (Overtime approval is now safe to repeat: server locks and ignores an already-processed review, so a retried or repeated Approve no longer creates a duplicate entry; approval errors reset the buttons) | prev V80-21 (Declined overtime no longer shows rate, approve-rate or split controls) | prev V80-20 (Submitted/approved week locks normal entries only; overtime can still be posted) | prev V80-19 (OT rate activity log now records the specific action: split, merge, rate change, lock/unlock, driving cancel/restore, with segment and worker/WO/date) | prev V80-18 (Merged V80-06/07 from live: 8h/day OT split with normal-part entry, OT pending badge by entryId) | prev V80-17 (Timesheet CSV: split OT rows now report the segment's own hours in the Hours column; separate Rate Hours column removed to prevent double-reporting) -->
+<!-- BUILD MARKER: V81-04 (Worker initials/role and office user role save as soon as they're changed; Save buttons removed) | prev V81-03 (Temporary PIN/password shown on the page in a copyable box instead of a pop-up) | prev V81-02 (Temporary PINs/passwords: office issues a one-off temp, user must choose their own on first sign-in) | prev V81-01 (Security: initials + PIN/password sign-in, signed session tokens, hashed PINs/passwords, server-side role checks; office sets PINs, admin manages office users) | prev V80-24 (Approved overtime entries are locked: no Edit anywhere, Delete for Admin only) | prev V80-23 (Editing an entry's hours above the 8h/day limit now opens the overtime request: hours up to 8 stay normal, the excess goes to an overtime request) | prev V80-22 (Overtime approval is now safe to repeat: server locks and ignores an already-processed review, so a retried or repeated Approve no longer creates a duplicate entry; approval errors reset the buttons) | prev V80-21 (Declined overtime no longer shows rate, approve-rate or split controls) | prev V80-20 (Submitted/approved week locks normal entries only; overtime can still be posted) | prev V80-19 (OT rate activity log now records the specific action: split, merge, rate change, lock/unlock, driving cancel/restore, with segment and worker/WO/date) | prev V80-18 (Merged V80-06/07 from live: 8h/day OT split with normal-part entry, OT pending badge by entryId) | prev V80-17 (Timesheet CSV: split OT rows now report the segment's own hours in the Hours column; separate Rate Hours column removed to prevent double-reporting) -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>TEST — Fairlawne Timesheet App</title>
@@ -3976,12 +3976,11 @@ function renderWorkersList() {
         ${!w.hasPin ? '<span class="badge" style="margin-left:4px;background:#fdecea;color:var(--color-text-error);">No PIN</span>' : w.tempPin ? '<span class="badge" style="margin-left:4px;background:#fff8e1;color:var(--color-text-warning);">Temp PIN issued</span>' : ''}
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        <input type="text" id="wk-ini-${i}" value="${ini}" maxlength="5" title="Initials" style="width:64px;font-size:12px;padding:4px 8px;text-transform:uppercase;">
-        <select id="wk-role-${i}" style="width:auto;font-size:12px;padding:4px 6px;">
+        <input type="text" id="wk-ini-${i}" value="${ini}" maxlength="5" title="Initials" style="width:64px;font-size:12px;padding:4px 8px;text-transform:uppercase;" onchange="saveWorkerDetails(${i})" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}">
+        <select id="wk-role-${i}" style="width:auto;font-size:12px;padding:4px 6px;" onchange="saveWorkerDetails(${i})">
           <option value="worker" ${w.role !== 'manager' ? 'selected' : ''}>Worker</option>
           <option value="manager" ${w.role === 'manager' ? 'selected' : ''}>Manager</option>
         </select>
-        <button class="btn btn-sm" onclick="saveWorkerDetails(${i})">Save</button>
         <button class="btn btn-sm" onclick="issueTempPin(${i})">${w.hasPin ? 'Reset PIN' : 'Issue PIN'}</button>
         <button class="btn btn-sm" onclick="toggleWorker(${jsArg(w.name)}, ${active})">${active ? 'Deactivate' : 'Reactivate'}</button>
       </div>
@@ -4017,8 +4016,10 @@ async function saveWorkerDetails(i) {
   if (!w) return;
   const initials = document.getElementById('wk-ini-' + i).value.trim().toUpperCase();
   const role = document.getElementById('wk-role-' + i).value;
-  const res = await officeCall('setWorkerDetails', { name: w.name, initials, role }, 'Worker updated');
-  if (res) { w.initials = initials; w.role = role; renderWorkersList(); }
+  if (initials === (w.initials || '') && role === (w.role || 'worker')) return;
+  const res = await officeCall('setWorkerDetails', { name: w.name, initials, role }, 'Saved — ' + w.name);
+  if (res) { w.initials = initials; w.role = role; }
+  renderWorkersList();
 }
 
 function escHtml(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -4060,11 +4061,10 @@ async function renderOfficeUsers() {
         ${!u.hasPassword ? '<span class="badge" style="margin-left:4px;background:#fdecea;color:var(--color-text-error);">No password</span>' : u.mustChange ? '<span class="badge" style="margin-left:4px;background:#fff8e1;color:var(--color-text-warning);">Temp password issued</span>' : ''}
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        <select id="ou-role-${i}" style="width:auto;font-size:12px;padding:4px 6px;">
+        <select id="ou-role-${i}" style="width:auto;font-size:12px;padding:4px 6px;" onchange="saveOfficeUserRow(${i})">
           <option value="office" ${u.role !== 'admin' ? 'selected' : ''}>Office</option>
           <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
         </select>
-        <button class="btn btn-sm" onclick="saveOfficeUserRow(${i})">Save role</button>
         <button class="btn btn-sm" onclick="resetOfficeUserRow(${i})">${u.hasPassword ? 'Reset password' : 'Issue password'}</button>
         ${u.initials === currentOfficeInitials ? '' : `<button class="btn btn-sm" style="color:var(--color-text-error);border-color:var(--color-border-error);" onclick="removeOfficeUserRow(${i})">Remove</button>`}
       </div>
@@ -4075,8 +4075,8 @@ async function saveOfficeUserRow(i) {
   const u = officeUsers[i];
   if (!u) return;
   const role = document.getElementById('ou-role-' + i).value;
-  const res = await officeCall('saveOfficeUser', { user: { originalInitials: u.initials, initials: u.initials, name: u.name, role } }, 'Office user saved');
-  if (res) renderOfficeUsers();
+  const res = await officeCall('saveOfficeUser', { user: { originalInitials: u.initials, initials: u.initials, name: u.name, role } }, 'Saved — ' + u.name);
+  renderOfficeUsers();
 }
 
 async function resetOfficeUserRow(i) {
